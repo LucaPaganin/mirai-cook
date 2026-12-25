@@ -167,6 +167,11 @@ void main() {
         'a script tag',
         '<script type="application/ld+json">$json</script>',
       ),
+      (
+        'the second of two script tags',
+        '<script type="application/ld+json">{"@type": "WebSite"}</script>'
+            '<script type="application/ld+json">$json</script>',
+      ),
       ('an array', '[$json]'),
       ('a @graph', '{"@graph": [{"@type": "WebPage"}, $json]}'),
     ]) {
