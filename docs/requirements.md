@@ -47,7 +47,7 @@ EARS patterns used:
 - **RCP-8** When the user edits a recipe's tags, the app shall suggest existing tags matching the typed text.
 - **RCP-9** The recipe book shall show the tags in use as filters; when one or more are selected, the app shall list only recipes having all of them (combined with the title search).
 
-## 3. Recipe import from URL (IMP)
+## 3. Recipe import (IMP)
 
 - **IMP-1** When the user shares a URL to the app from another Android app, the app shall start a recipe import from that URL.
 - **IMP-2** The app shall also allow starting an import by pasting a URL.
@@ -59,6 +59,8 @@ EARS patterns used:
 - **IMP-8** The app shall show every import in the recipe editor, prefilled and unsaved; the recipe shall be persisted only when the user taps "Save", and discarded on "Cancel".
 - **IMP-9** If a recipe with the same source URL already exists, then the app shall tell the user and offer to open the existing recipe instead of importing a duplicate.
 - **IMP-10** When importing, the app shall prefill the recipe's tags from schema.org `recipeCategory`, `recipeCuisine` and `keywords`, if present.
+- **IMP-11** When the user pastes or shares schema.org `Recipe` JSON-LD text (bare, in a Markdown code block or in a `<script>` tag), the app shall import the recipe from that text without fetching a page, taking the source URL from `url` or `mainEntityOfPage`, if present.
+- **IMP-12** If the pasted or shared JSON-LD is malformed or has no valid `Recipe`, then the app shall show an error offering "Continue manually".
 
 ## 4. Shopping list (SHOP)
 

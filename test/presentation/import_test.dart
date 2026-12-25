@@ -64,9 +64,9 @@ void main() {
     app.http.responses[url] = page('no_jsonld.html');
     await tester.tap(find.text('Ricette'));
     await settle(tester);
-    await tester.tap(find.byTooltip('Importa da URL'));
-    await settleUntilFound(tester, find.byKey(const Key('import-url')));
-    await tester.enterText(find.byKey(const Key('import-url')), url);
+    await tester.tap(find.byTooltip('Importa ricetta'));
+    await settleUntilFound(tester, find.byKey(const Key('import-input')));
+    await tester.enterText(find.byKey(const Key('import-input')), url);
     await tester.tap(find.text('Importa'));
     await settle(tester);
     expect(find.text('La mia cena preferita'), findsOneWidget);
@@ -100,4 +100,44 @@ void main() {
       expect(find.byTooltip('Modifica'), findsOneWidget);
     },
   );
+
+  const recipeJson =
+      '{\n  "@context": "https://schema.org",\n  "@type": "Recipe",\n'
+      '  "name": "Frittata",\n  "recipeIngredient": ["3 uova"]\n}';
+
+  // Covers: IMP-11
+  appTest('pasting JSON-LD opens the prefilled editor', (tester, app) async {
+    await tester.tap(find.text('Ricette'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Importa ricetta'));
+    await settleUntilFound(tester, find.byKey(const Key('import-input')));
+    await tester.enterText(find.byKey(const Key('import-input')), recipeJson);
+    await tester.tap(find.text('Importa'));
+    await settle(tester);
+    expect(find.text('Nuova ricetta'), findsOneWidget);
+    expect(find.text('Frittata'), findsOneWidget);
+    expect(await savedRecipes(tester, app), isEmpty);
+  });
+
+  // Covers: IMP-1, IMP-11
+  appTest('shared JSON-LD opens the prefilled editor', (tester, app) async {
+    app.share.controller.add(recipeJson);
+    await settle(tester);
+    expect(find.text('Nuova ricetta'), findsOneWidget);
+    expect(find.text('Frittata'), findsOneWidget);
+  });
+
+  // Covers: IMP-12
+  appTest('a long invalid JSON-LD shows an error and manual entry', (
+    tester,
+    app,
+  ) async {
+    app.share.controller.add('{"@type": "Article",\n${'"a": 1,\n' * 200}"b": 2}');
+    await settle(tester);
+    expect(find.textContaining('JSON-LD'), findsOneWidget);
+    expect(find.text('Riprova'), findsNothing);
+    await tester.tap(find.text('Continua a mano'));
+    await settle(tester);
+    expect(find.text('Nuova ricetta'), findsOneWidget);
+  });
 }
