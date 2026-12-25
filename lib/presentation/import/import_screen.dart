@@ -8,31 +8,32 @@ import '../../domain/recipe.dart';
 import '../recipes/recipe_detail_screen.dart';
 import '../recipes/recipe_editor_screen.dart';
 
-/// IMP-2: asks for a URL (prefilled from the clipboard) and imports it.
+/// IMP-2, IMP-11: asks for a URL or JSON-LD (prefilled from the clipboard)
+/// and imports it.
 Future<void> showImportDialog(BuildContext context) async {
   final clip = await Clipboard.getData(Clipboard.kTextPlain);
   final clipText = clip?.text ?? '';
   if (!context.mounted) return;
   final input = await showDialog<String>(
     context: context,
-    builder: (_) => _ImportUrlDialog(
-      initial: extractUrl(clipText) == null ? '' : clipText.trim(),
+    builder: (_) => _ImportDialog(
+      initial: RecipeImporter.canImport(clipText) ? clipText.trim() : '',
     ),
   );
   if (input == null || input.trim().isEmpty || !context.mounted) return;
   await openImport(context, input);
 }
 
-class _ImportUrlDialog extends StatefulWidget {
-  const _ImportUrlDialog({required this.initial});
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog({required this.initial});
 
   final String initial;
 
   @override
-  State<_ImportUrlDialog> createState() => _ImportUrlDialogState();
+  State<_ImportDialog> createState() => _ImportDialogState();
 }
 
-class _ImportUrlDialogState extends State<_ImportUrlDialog> {
+class _ImportDialogState extends State<_ImportDialog> {
   late final _controller = TextEditingController(text: widget.initial);
 
   @override
@@ -43,13 +44,18 @@ class _ImportUrlDialogState extends State<_ImportUrlDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Importa da URL'),
+    title: const Text('Importa ricetta'),
     content: TextField(
-      key: const Key('import-url'),
+      key: const Key('import-input'),
       controller: _controller,
       autofocus: true,
       keyboardType: TextInputType.url,
-      decoration: const InputDecoration(hintText: 'https://…'),
+      textInputAction: TextInputAction.done,
+      minLines: 1,
+      maxLines: 6,
+      decoration: const InputDecoration(
+        hintText: 'https://… o JSON-LD',
+      ),
       onSubmitted: (v) => Navigator.pop(context, v),
     ),
     actions: [
@@ -194,6 +200,7 @@ class _Message extends StatelessWidget {
           const SizedBox(height: 8),
           SelectableText(
             detail!,
+            maxLines: 5,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),

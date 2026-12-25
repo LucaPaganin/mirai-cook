@@ -121,4 +121,114 @@ void main() {
       isA<ImportDraft>(),
     );
   });
+
+  group('JSON-LD text', () {
+    const json = """
+{
+  "@context": "https://schema.org",
+  "@type": "Recipe",
+  "name": "Pasta alla Norma",
+  "url": "https://example.com/ricette/norma",
+  "image": "https://example.com/img/norma.jpg",
+  "recipeYield": "4 porzioni",
+  "recipeCategory": "Primi piatti",
+  "recipeIngredient": ["Rigatoni 320 g", "Sale q.b."],
+  "recipeInstructions": [{"@type": "HowToStep", "text": "Cuoci la pasta."}]
+}
+""";
+
+    // Covers: IMP-11
+    test('builds a draft without fetching any page', () async {
+      http.responses['https://example.com/img/norma.jpg'] = const HttpResponse(
+        200,
+        [1, 2, 3],
+      );
+      final result = await importer.import(json) as ImportDraft;
+      final draft = result.recipe;
+      expect(result.structured, isTrue);
+      expect(draft.id, isNull);
+      expect(draft.title, 'Pasta alla Norma');
+      expect(draft.servings, 4);
+      expect(draft.sourceUrl, url);
+      expect(draft.tags, ['Primi piatti']);
+      expect(draft.steps, ['Cuoci la pasta.']);
+      expect(draft.ingredients.first.quantity, 320);
+      expect(draft.ingredients.first.name, 'Rigatoni');
+      expect(draft.thumbnail, [9, 9, 9]);
+      expect(http.requested.map((u) => '$u'), [
+        'https://example.com/img/norma.jpg',
+      ]);
+    });
+
+    // Covers: IMP-11
+    for (final (name, text) in [
+      ('a Markdown code block', 'Ecco la ricetta:\n```json\n$json```\nCiao!'),
+      (
+        'a script tag',
+        '<script type="application/ld+json">$json</script>',
+      ),
+      (
+        'the second of two script tags',
+        '<script type="application/ld+json">{"@type": "WebSite"}</script>'
+            '<script type="application/ld+json">$json</script>',
+      ),
+      ('an array', '[$json]'),
+      ('a @graph', '{"@graph": [{"@type": "WebPage"}, $json]}'),
+    ]) {
+      test('accepts $name', () async {
+        final result = await importer.import(text);
+        expect((result as ImportDraft).recipe.title, 'Pasta alla Norma');
+      });
+    }
+
+    // Covers: IMP-11
+    test('works without source URL, image and yield', () async {
+      final result = await importer.import(
+        '{"@type": "Recipe", "name": "Frittata", "image": "/foto.jpg"}',
+      );
+      final draft = (result as ImportDraft).recipe;
+      expect(draft.title, 'Frittata');
+      expect(draft.servings, RecipeImporter.defaultServings);
+      expect(draft.sourceUrl, isNull);
+      expect(draft.thumbnail, isNull);
+      expect(http.requested, isEmpty);
+    });
+
+    // Covers: IMP-11
+    test('takes the source URL from mainEntityOfPage', () async {
+      final result = await importer.import(
+        '{"@type": "Recipe", "name": "Norma", '
+        '"mainEntityOfPage": {"@type": "WebPage", "@id": "$url"}}',
+      );
+      expect((result as ImportDraft).recipe.sourceUrl, url);
+    });
+
+    // Covers: IMP-12
+    for (final (name, text) in [
+      ('malformed JSON', '{"@context": "https://schema.org", "@type": '),
+      (
+        'JSON without a Recipe',
+        '{"@context": "https://schema.org", "@type": "Article"}',
+      ),
+    ]) {
+      test('$name fails without fetching URLs found in it', () async {
+        final result = await importer.import(text) as ImportFailure;
+        expect(result.url, isNull);
+        expect(result.message, contains('JSON-LD'));
+        expect(http.requested, isEmpty);
+      });
+    }
+
+    // Covers: IMP-9, IMP-11
+    test('reports a duplicate by the source URL in the JSON-LD', () async {
+      await repo.save(
+        const Recipe(title: 'Norma', servings: 4, sourceUrl: url),
+      );
+      expect(await importer.import(json), isA<ImportDuplicate>());
+      expect(
+        await importer.import(json, allowDuplicate: true),
+        isA<ImportDraft>(),
+      );
+    });
+  });
 }

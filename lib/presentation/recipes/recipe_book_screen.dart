@@ -37,9 +37,9 @@ class _RecipeBookScreenState extends ConsumerState<RecipeBookScreen> {
         title: const Text('Ricette'),
         actions: [
           IconButton(
-            tooltip: 'Importa da URL',
+            tooltip: 'Importa ricetta',
             icon: const Icon(Icons.link),
-            onPressed: () => showImportDialog(context), // IMP-2
+            onPressed: () => showImportDialog(context), // IMP-2, IMP-11
           ),
         ],
       ),

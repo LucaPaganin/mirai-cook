@@ -27,7 +27,8 @@ class ImportDuplicate extends ImportResult {
   final Uri url;
 }
 
-/// The page could not be fetched (IMP-6). [url] is kept for retry.
+/// The page could not be fetched (IMP-6), or the JSON-LD text is not valid
+/// (IMP-12, without [url]). [url] is kept for retry.
 class ImportFailure extends ImportResult {
   const ImportFailure(this.input, this.message, {this.url});
 
@@ -62,13 +63,24 @@ class RecipeImporter {
 
   static const defaultServings = 4.0;
 
+  /// Whether [text] holds a URL or JSON-LD that [import] can try.
+  static bool canImport(String text) =>
+      RecipeExtractor.findJson(text) != null || extractUrl(text) != null;
+
+  /// Imports from a URL, or directly from JSON-LD text (IMP-11).
   Future<ImportResult> import(
     String input, {
     bool allowDuplicate = false,
   }) async {
+    // Before looking for URLs: JSON-LD is full of them.
+    final json = RecipeExtractor.findJson(input);
+    if (json != null) {
+      return _importJson(input, json, allowDuplicate: allowDuplicate);
+    }
+
     final url = extractUrl(input);
     if (url == null) {
-      return ImportFailure(input, 'Nessun indirizzo web valido');
+      return ImportFailure(input, 'Nessun indirizzo web o JSON-LD valido');
     }
     final urlText = url.toString();
 
@@ -108,11 +120,36 @@ class RecipeImporter {
       );
     }
 
+    return _draft(extracted, url);
+  }
+
+  Future<ImportResult> _importJson(
+    String input,
+    String json, {
+    required bool allowDuplicate,
+  }) async {
+    // Pasted HTML may hold several scripts: look for the Recipe in all.
+    final extracted = extractor.extractJson(json) ?? extractor.extract(input);
+    if (extracted == null) {
+      return ImportFailure(
+        input,
+        'Il JSON-LD non contiene una ricetta schema.org valida',
+      );
+    }
+    final url = extractUrl(extracted.url ?? '');
+    if (url != null && !allowDuplicate) {
+      final existing = await recipes.findBySourceUrl(url.toString());
+      if (existing != null) return ImportDuplicate(existing, url);
+    }
+    return _draft(extracted, url);
+  }
+
+  Future<ImportDraft> _draft(ExtractedRecipe extracted, Uri? url) async {
     return ImportDraft(
       Recipe(
         title: extracted.title,
         servings: extracted.servings ?? defaultServings,
-        sourceUrl: urlText,
+        sourceUrl: url?.toString(),
         steps: extracted.steps,
         tags: extracted.tags, // IMP-10
         thumbnail: await _thumbnail(url, extracted.imageUrl),
@@ -133,10 +170,12 @@ class RecipeImporter {
     );
   }
 
-  Future<List<int>?> _thumbnail(Uri page, String? imageUrl) async {
+  Future<List<int>?> _thumbnail(Uri? page, String? imageUrl) async {
     if (imageUrl == null) return null;
     try {
-      final r = await http.get(page.resolve(imageUrl));
+      final image = page?.resolve(imageUrl) ?? Uri.parse(imageUrl);
+      if (!image.hasAuthority) return null; // Relative, without a page.
+      final r = await http.get(image);
       if (!r.isOk) return null;
       return await thumbnailer.makeThumbnail(r.bodyBytes);
     } on Object {

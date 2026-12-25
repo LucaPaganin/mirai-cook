@@ -13,6 +13,7 @@ class ExtractedRecipe {
     this.ingredients = const [],
     this.steps = const [],
     this.imageUrl,
+    this.url,
     this.tags = const [],
   });
 
@@ -22,11 +23,14 @@ class ExtractedRecipe {
   final List<String> steps;
   final String? imageUrl;
 
+  /// The recipe's own page, from `url` or `mainEntityOfPage` (IMP-11).
+  final String? url;
+
   /// From recipeCategory, recipeCuisine and keywords (IMP-10).
   final List<String> tags;
 }
 
-/// Extracts schema.org `Recipe` JSON-LD from HTML. Pure Dart.
+/// Extracts schema.org `Recipe` JSON-LD from HTML or JSON text. Pure Dart.
 class RecipeExtractor {
   const RecipeExtractor();
 
@@ -35,34 +39,53 @@ class RecipeExtractor {
     for (final script in doc.querySelectorAll(
       'script[type="application/ld+json"]',
     )) {
-      final Object? json;
-      try {
-        json = jsonDecode(script.text);
-      } on FormatException {
-        continue;
-      }
-      final recipe = _findRecipe(json);
-      if (recipe != null) {
-        final title = _clean(recipe['name']);
-        if (title.isEmpty) continue;
-        return ExtractedRecipe(
-          title: title,
-          servings: parseYield(recipe['recipeYield']),
-          ingredients: _strings(recipe['recipeIngredient'])
-              .map(_clean)
-              .where((s) => s.isNotEmpty)
-              .toList(),
-          steps: _steps(recipe['recipeInstructions']),
-          imageUrl: _image(recipe['image']),
-          tags: cleanTags([
-            for (final field in ['recipeCategory', 'recipeCuisine', 'keywords'])
-              for (final value in _strings(recipe[field]))
-                ...value.split(',').map(_clean),
-          ]),
-        );
-      }
+      final recipe = extractJson(script.text);
+      if (recipe != null) return recipe;
     }
     return null;
+  }
+
+  /// Reads a `Recipe` from bare JSON-LD. Null if malformed or without one.
+  ExtractedRecipe? extractJson(String text) {
+    final Object? json;
+    try {
+      json = jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
+    final recipe = _findRecipe(json);
+    if (recipe == null) return null;
+    final title = _clean(recipe['name']);
+    if (title.isEmpty) return null;
+    return ExtractedRecipe(
+      title: title,
+      servings: parseYield(recipe['recipeYield']),
+      ingredients: _strings(
+        recipe['recipeIngredient'],
+      ).map(_clean).where((s) => s.isNotEmpty).toList(),
+      steps: _steps(recipe['recipeInstructions']),
+      imageUrl: _image(recipe['image']),
+      url: _pageUrl(recipe['url']) ?? _pageUrl(recipe['mainEntityOfPage']),
+      tags: cleanTags([
+        for (final field in ['recipeCategory', 'recipeCuisine', 'keywords'])
+          for (final value in _strings(recipe[field]))
+            ...value.split(',').map(_clean),
+      ]),
+    );
+  }
+
+  /// The JSON-LD in pasted or shared text: bare, in a Markdown code block or
+  /// in a `<script>` tag (IMP-11). Null if the text is something else.
+  static String? findJson(String text) {
+    final wrapped =
+        RegExp(
+          r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>',
+          caseSensitive: false,
+          dotAll: true,
+        ).firstMatch(text) ??
+        RegExp(r'```[\w+-]*\s*([{\[].*?)```', dotAll: true).firstMatch(text);
+    final json = (wrapped?.group(1) ?? text).trim();
+    return RegExp(r'^(\{|\[\s*[{\[])').hasMatch(json) ? json : null;
   }
 
   /// `og:title` or `<title>`, used when no Recipe is found (IMP-5).
@@ -153,6 +176,12 @@ class RecipeExtractor {
     if (value is Map) return _image(value['url'] ?? value['contentUrl']);
     return null;
   }
+
+  String? _pageUrl(Object? value) => switch (value) {
+    String s when RegExp('^https?://').hasMatch(s) => s,
+    Map m => _pageUrl(m['@id']) ?? _pageUrl(m['url']),
+    _ => null,
+  };
 
   List<String> _strings(Object? value) => switch (value) {
     String s => [s],
